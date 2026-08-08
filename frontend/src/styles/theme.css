@@ -1,0 +1,142 @@
+/* Spandana Global Design System & Theme Styles */
+
+:root {
+  --primary-color: #005A9C;
+  --primary-hover: #00457A;
+  --secondary-color: #00A896;
+  --secondary-hover: #00887A;
+  --emergency-color: #D90429;
+  --emergency-hover: #B8001F;
+  --bg-color: #F4F7F6;
+  --card-bg: #FFFFFF;
+  --text-dark: #1D2939;
+  --text-muted: #667085;
+  --border-color: #E4E7EC;
+  --shadow-sm: 0px 1px 3px rgba(16, 24, 40, 0.1), 0px 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow-md: 0px 4px 12px -2px rgba(16, 24, 40, 0.08), 0px 2px 4px -2px rgba(16, 24, 40, 0.04);
+  --shadow-lg: 0px 12px 24px -4px rgba(16, 24, 40, 0.12), 0px 4px 6px -2px rgba(16, 24, 40, 0.04);
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  background-color: var(--bg-color);
+  color: var(--text-dark);
+  -webkit-font-smoothing: antialiased;
+  line-height: 1.5;
+}
+
+h1, h2, h3, h4, h5, h6 {
+  color: var(--text-dark);
+  font-weight: 600;
+  margin-top: 0;
+}
+
+/* Pulsing Emergency Animation */
+@keyframes pulse-emergency {
+  0% {
+    box-shadow: 0 0 0 0 rgba(217, 4, 41, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 12px rgba(217, 4, 41, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(217, 4, 41, 0);
+  }
+}
+
+.pulse-emergency-btn {
+  animation: pulse-emergency 1.8s infinite;
+  border: none !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.3px;
+}
+
+/* Glassmorphic Header & Card Accents */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(228, 231, 236, 0.8);
+}
+
+.metric-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  border-radius: 12px !important;
+  border: 1px solid var(--border-color) !important;
+}
+
+.metric-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md) !important;
+}
+
+/* Timeline Customizations */
+.ant-timeline-item-content {
+  font-size: 14px;
+}
+
+/* Custom Scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #f1f1f1;
+}
+::-webkit-scrollbar-thumb {
+  background: #c1c1c1;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a8a8a8;
+}
+
+/* AntD Table Styling Adjustments */
+.ant-table-wrapper .ant-table-thead > tr > th {
+  background-color: #F8FAFC !important;
+  color: #475467 !important;
+  font-weight: 600 !important;
+  font-size: 13px !important;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.ant-btn-primary:not(.ant-btn-background-ghost) {
+  background-color: var(--primary-color) !important;
+  color: #ffffff !important;
+}
+.ant-btn-primary:not(.ant-btn-background-ghost):hover {
+  background-color: var(--primary-hover) !important;
+  color: #ffffff !important;
+}
+
+.ant-btn-primary.ant-btn-background-ghost {
+  background-color: transparent !important;
+  color: var(--primary-color) !important;
+  border-color: var(--primary-color) !important;
+}
+.ant-btn-primary.ant-btn-background-ghost:hover {
+  background-color: rgba(0, 90, 156, 0.08) !important;
+  color: var(--primary-hover) !important;
+  border-color: var(--primary-hover) !important;
+}
+
+.ant-tag-teal {
+  background-color: #E6F6F4 !important;
+  color: #007A6C !important;
+  border-color: #99E2D8 !important;
+}
+
+.emergency-banner {
+  background: linear-gradient(90deg, #D90429 0%, #90001B 100%);
+  color: white;
+  padding: 12px 20px;
+  border-radius: 8px;
+  margin-bottom: 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  box-shadow: 0 4px 14px rgba(217, 4, 41, 0.3);
+}
