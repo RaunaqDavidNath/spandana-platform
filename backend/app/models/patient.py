@@ -68,5 +68,14 @@ class Patient(Base):
     medical_records = relationship("MedicalRecord", back_populates="patient", cascade="all, delete-orphan")
     emergency_alerts = relationship("EmergencyAlert", back_populates="patient", cascade="all, delete-orphan")
 
+    screenings = relationship(
+        "Screening", back_populates="patient", cascade="all, delete-orphan",
+        order_by="Screening.created_at.desc()",
+    )
+
+    @property
+    def latest_screening(self):
+        return self.screenings[0].result if self.screenings else None
+
     def __repr__(self):
         return f"<Patient {self.full_name} TMD={self.tmd_risk_score}>"

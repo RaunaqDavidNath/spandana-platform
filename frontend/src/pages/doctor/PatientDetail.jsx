@@ -1,114 +1,128 @@
-import React, { useState } from 'react';
-import { Card, Tabs, Timeline, Typography, Tag, Button, Upload, Form, Input, Select, Row, Col, Space, message, Divider } from 'antd';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Card, Tabs, Timeline, Typography, Tag, Button, Upload, Form, Input,
+  Row, Col, Space, Spin, Alert, App as AntdApp
+} from 'antd';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Clock, FileText, UploadCloud, Eye, Download, Activity, AlertTriangle, Zap } from 'lucide-react';
+import { ArrowLeft, Clock, UploadCloud, Eye, Download, Activity, AlertTriangle } from 'lucide-react';
+import dayjs from 'dayjs';
 import { useAuth } from '../../context/AuthContext';
-import { useData } from '../../context/DataContext';
+import { doctorApi, screeningApi } from '../../api/client';
+import { ScreeningResults, ScreeningTag } from '../../components/Screening';
 import { ScanPreviewModal } from '../../components/Modals/ScanPreviewModal';
 
 const { Title, Text, Paragraph } = Typography;
-const { Option } = Select;
+
+
+const ageFrom = (dob) => (dob ? dayjs().diff(dayjs(dob), 'year') : null);
+const formatDay = (iso) => dayjs(iso).format('D MMM YYYY');
 
 export const PatientDetail = () => {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { message } = AntdApp.useApp();
   const { currentUser } = useAuth();
-  const { patients, medicalRecords, timelines, uploadMedicalRecord, emergencyAlerts } = useData();
 
+  const [patient, setPatient] = useState(null);
+  const [records, setRecords] = useState([]);
+  const [screenings, setScreenings] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const [previewRecord, setPreviewRecord] = useState(null);
-  const [uploadForm] = Form.useForm();
+  const [uploading, setUploading] = useState(false);
   const [fileList, setFileList] = useState([]);
+  const [uploadForm] = Form.useForm();
 
-  const patient = patients.find((p) => p.id === id) || patients[0];
-  const patientFiles = medicalRecords.filter((r) => r.patientId === patient.id);
-  const patientTimeline = timelines[patient.id] || [];
-  const activeAlerts = emergencyAlerts.filter((a) => a.patientId === patient.id && a.status === 'ACTIVE');
+  const load = useCallback(async () => {
+    try {
+      const data = await doctorApi.getPatientRecords(id);
+      setPatient(data.patient);
+      setRecords(data.records);
+      setScreenings(await screeningApi.getForPatient(id));
+      setError(null);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [id]);
 
-  const handleUploadSubmit = (values) => {
-    uploadMedicalRecord({
-      patientId: patient.id,
-      title: values.title,
-      fileType: values.fileType || 'DICOM/JPEG',
-      uploadedBy: currentUser?.name || 'Dr. Raunaq',
-      notes: `sEMG Masseter RMS: ${values.semgRms || 140} µV, Max Opening: ${values.maxOpening || 35} mm. ${values.doctorNotes}`,
-      fileUrl: values.fileUrl || 'https://images.unsplash.com/photo-1579684385127-1ef15d508118?auto=format&fit=crop&q=80&w=1000'
-    });
+  useEffect(() => {
+    load();
+  }, [load]);
 
-    message.success('Multimodal TMD session sensor data & report uploaded successfully.');
-    uploadForm.resetFields();
-    setFileList([]);
+  const handleUploadSubmit = async (values) => {
+    setUploading(true);
+    try {
+      await doctorApi.uploadRecord({
+        patientId: id,
+        title: values.title,
+        doctorNotes: values.doctorNotes,
+        sessionPayload: {
+          semg_data: values.semgRms ? { right_masseter_rms_uv: Number(values.semgRms) } : null,
+          kinematics_data: values.maxOpening ? { max_opening_mm: Number(values.maxOpening) } : null,
+        },
+        file: fileList[0]?.originFileObj || null,
+      });
+      message.success('Session saved to this patient’s record.');
+      uploadForm.resetFields();
+      setFileList([]);
+      load();
+    } catch (err) {
+      message.error(err.message);
+    } finally {
+      setUploading(false);
+    }
   };
+
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: 80 }}>
+        <Spin size="large" />
+        <div style={{ marginTop: 12, color: '#667085' }}>Loading patient...</div>
+      </div>
+    );
+  }
+
+  if (error || !patient) {
+    return (
+      <div>
+        <Button type="text" icon={<ArrowLeft size={16} />} onClick={() => navigate('/doctor/patients')} style={{ marginBottom: 12 }}>
+          Back to my patients
+        </Button>
+        <Alert type="error" showIcon message="Could not open this patient" description={error} />
+      </div>
+    );
+  }
+
+  const age = ageFrom(patient.date_of_birth);
 
   return (
     <div>
-      {/* Top Back Nav & Patient Summary */}
       <div style={{ marginBottom: 20 }}>
-        <Button
-          type="text"
-          icon={<ArrowLeft size={16} />}
-          onClick={() => navigate('/doctor/patients')}
-          style={{ marginBottom: 12 }}
-        >
-          Back to Patients Directory
+        <Button type="text" icon={<ArrowLeft size={16} />} onClick={() => navigate('/doctor/patients')} style={{ marginBottom: 12 }}>
+          Back to my patients
         </Button>
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <Title level={2} style={{ margin: 0, color: '#005A9C' }}>{patient.name}</Title>
-              <Tag color={patient.tmdRiskLevel === 'HIGH' ? 'red' : patient.tmdRiskLevel === 'MODERATE' ? 'orange' : 'green'}>
-                TMD Risk Score: {patient.tmdRiskScore}/100 ({patient.tmdRiskLevel})
-              </Tag>
-            </div>
-            <Text type="secondary" style={{ fontSize: 13 }}>
-              Patient ID: <strong>{patient.id}</strong> • Age: {patient.age} yrs • Blood Group: <Tag color="red">{patient.bloodGroup}</Tag> • Ward: {patient.location}
-            </Text>
-          </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <Title level={2} style={{ margin: 0, color: '#005A9C' }}>{patient.full_name}</Title>
+          <ScreeningTag screening={patient.latest_screening} />
         </div>
+        <Text type="secondary" style={{ fontSize: 13 }}>
+          {[age && `${age} yrs`, patient.blood_group, patient.location].filter(Boolean).join(' · ')}
+        </Text>
       </div>
 
-      {/* TMD Multimodal Quick Metrics Card */}
-      <Card className="metric-card" style={{ marginBottom: 24, background: '#F8FAFC' }}>
-        <Row gutter={[16, 16]}>
-          <Col xs={12} sm={6}>
-            <Text type="secondary" style={{ fontSize: 11, textTransform: 'uppercase' }}>MAX OPENING (ROM)</Text>
-            <div style={{ fontSize: 20, fontWeight: 700, color: '#1D2939' }}>{patient.maxOpeningMm} mm</div>
-          </Col>
-          <Col xs={12} sm={6}>
-            <Text type="secondary" style={{ fontSize: 11, textTransform: 'uppercase' }}>sEMG ASYMMETRY</Text>
-            <div style={{ fontSize: 20, fontWeight: 700, color: '#00A896' }}>{patient.asymmetryIndexPercent}%</div>
-          </Col>
-          <Col xs={12} sm={6}>
-            <Text type="secondary" style={{ fontSize: 11, textTransform: 'uppercase' }}>MASSETER RMS (R / L)</Text>
-            <div style={{ fontSize: 18, fontWeight: 600, color: '#005A9C' }}>{patient.rightMasseterUv} / {patient.leftMasseterUv} µV</div>
-          </Col>
-          <Col xs={12} sm={6}>
-            <Text type="secondary" style={{ fontSize: 11, textTransform: 'uppercase' }}>PRIMARY COMPLAINTS</Text>
-            <Space wrap size={[2, 4]}>
-              {patient.primaryComplaints?.map((c, i) => (
-                <Tag color="blue" key={i} style={{ fontSize: 11 }}>{c}</Tag>
-              ))}
-            </Space>
-          </Col>
-        </Row>
-      </Card>
+      <div style={{ marginBottom: 24 }}>
+        <ScreeningResults screenings={screenings} />
+      </div>
 
-      {/* Emergency Active Alert Warning */}
-      {activeAlerts.length > 0 && (
-        <Card style={{ marginBottom: 24, border: '2px solid #D90429', background: '#FFF5F5' }}>
-          <Space size="middle">
-            <AlertTriangle size={24} color="#D90429" />
-            <div>
-              <Text strong style={{ color: '#D90429', fontSize: 15 }}>ACTIVE URGENT SOS ALERT FOR THIS PATIENT</Text>
-              <Paragraph style={{ margin: 0, fontSize: 13 }}>
-                Reason: {activeAlerts[0].reason} • Triggered: {activeAlerts[0].triggeredAt}
-              </Paragraph>
-            </div>
-          </Space>
+      {patient.medical_history_summary && (
+        <Card className="metric-card" style={{ marginBottom: 24 }} title="Background">
+          <Paragraph style={{ margin: 0 }}>{patient.medical_history_summary}</Paragraph>
         </Card>
       )}
 
-      {/* 3 Tabs */}
       <Card className="metric-card">
         <Tabs
           defaultActiveKey="1"
@@ -116,166 +130,147 @@ export const PatientDetail = () => {
           items={[
             {
               key: '1',
-              label: (
-                <Space>
-                  <Clock size={16} />
-                  <span>Tab 1: Medical & TMD Timeline</span>
-                </Space>
-              ),
+              label: <Space><Clock size={16} /><span>History</span></Space>,
               children: (
                 <div style={{ padding: '16px 8px' }}>
-                  <Title level={4} style={{ marginBottom: 20 }}>
-                    Chronological Multimodal Diagnostic Sessions
-                  </Title>
-                  <Timeline
-                    mode="left"
-                    items={patientTimeline.map((item) => ({
-                      color: item.category.includes('sEMG') ? 'blue' : 'green',
-                      children: (
-                        <div style={{ paddingBottom: 16 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <Text strong style={{ fontSize: 15, color: '#1D2939' }}>{item.title}</Text>
-                            <Tag color="purple">{item.date}</Tag>
+                  {records.length === 0 ? (
+                    <Text type="secondary">No sessions recorded yet.</Text>
+                  ) : (
+                    <Timeline
+                      mode="left"
+                      items={records.map((r) => ({
+                        color: r.semg_data ? 'blue' : 'green',
+                        children: (
+                          <div style={{ paddingBottom: 16 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <Text strong style={{ fontSize: 15 }}>{r.title}</Text>
+                              <Tag color="purple">{formatDay(r.created_at)}</Tag>
+                            </div>
+                            {r.session_id && (
+                              <Text type="secondary" style={{ fontSize: 12, display: 'block', margin: '4px 0' }}>
+                                Session {r.session_id}
+                              </Text>
+                            )}
+                            {r.doctor_notes && (
+                              <Paragraph style={{ background: '#F8FAFC', padding: 10, borderRadius: 6, margin: '8px 0 0 0', borderLeft: '3px solid #00A896' }}>
+                                {r.doctor_notes}
+                              </Paragraph>
+                            )}
                           </div>
-                          <Text type="secondary" style={{ fontSize: 12, display: 'block', margin: '4px 0' }}>
-                            Physician: {item.doctor} • Category: <Tag color="geekblue">{item.category}</Tag>
-                          </Text>
-                          <Paragraph style={{ background: '#F8FAFC', padding: 10, borderRadius: 6, margin: '8px 0 0 0', borderLeft: '3px solid #00A896' }}>
-                            {item.details}
-                          </Paragraph>
-                        </div>
-                      )
-                    }))}
-                  />
+                        ),
+                      }))}
+                    />
+                  )}
                 </div>
-              )
+              ),
             },
             {
               key: '2',
-              label: (
-                <Space>
-                  <Activity size={16} />
-                  <span>Tab 2: Multimodal Session Scans ({patientFiles.length})</span>
-                </Space>
-              ),
+              label: <Space><Activity size={16} /><span>Scans & reports ({records.length})</span></Space>,
               children: (
                 <div style={{ padding: '16px 8px' }}>
-                  <Row gutter={[20, 20]}>
-                    {patientFiles.map((rec) => (
-                      <Col xs={24} sm={12} key={rec.id}>
-                        <Card
-                          className="metric-card"
-                          actions={[
-                            <Button key="view" type="link" icon={<Eye size={16} />} onClick={() => setPreviewRecord(rec)}>
-                              Full Preview
-                            </Button>,
-                            <Button key="dl" type="link" icon={<Download size={16} />} onClick={() => window.open(rec.fileUrl, '_blank')}>
-                              Download File
-                            </Button>
-                          ]}
-                        >
-                          <Card.Meta
-                            avatar={<Activity size={32} color="#005A9C" />}
-                            title={<span style={{ fontSize: 15, fontWeight: 600 }}>{rec.title}</span>}
-                            description={
-                              <div>
-                                <Tag color={rec.fileType === 'PDF' ? 'blue' : 'teal'}>{rec.fileType}</Tag>
-                                <div style={{ fontSize: 12, color: '#667085', marginTop: 6 }}>
-                                  Uploaded by {rec.uploadedBy} on {rec.uploadedAt}
+                  {records.length === 0 ? (
+                    <Text type="secondary">Nothing uploaded yet.</Text>
+                  ) : (
+                    <Row gutter={[20, 20]}>
+                      {records.map((rec) => (
+                        <Col xs={24} sm={12} key={rec.id}>
+                          <Card
+                            className="metric-card"
+                            actions={[
+                              <Button key="view" type="link" icon={<Eye size={16} />} onClick={() => setPreviewRecord(rec)}>
+                                Preview
+                              </Button>,
+                              <Button
+                                key="dl"
+                                type="link"
+                                icon={<Download size={16} />}
+                                disabled={!rec.file_url}
+                                onClick={() => window.open(`http://localhost:8000${rec.file_url}`, '_blank')}
+                              >
+                                Download
+                              </Button>,
+                            ]}
+                          >
+                            <Card.Meta
+                              avatar={<Activity size={32} color="#005A9C" />}
+                              title={<span style={{ fontSize: 15, fontWeight: 600 }}>{rec.title}</span>}
+                              description={
+                                <div>
+                                  {rec.file_type && <Tag color="blue">{rec.file_type}</Tag>}
+                                  <div style={{ fontSize: 12, color: '#667085', marginTop: 6 }}>
+                                    {formatDay(rec.created_at)}
+                                  </div>
+                                  {rec.doctor_notes && (
+                                    <Paragraph style={{ fontSize: 12, marginTop: 6, background: '#F8FAFC', padding: 6, borderRadius: 4 }}>
+                                      {rec.doctor_notes}
+                                    </Paragraph>
+                                  )}
                                 </div>
-                                {rec.notes && <Paragraph style={{ fontSize: 12, marginTop: 6, background: '#F8FAFC', padding: 6, borderRadius: 4 }}>Notes: {rec.notes}</Paragraph>}
-                              </div>
-                            }
-                          />
-                        </Card>
-                      </Col>
-                    ))}
-                  </Row>
+                              }
+                            />
+                          </Card>
+                        </Col>
+                      ))}
+                    </Row>
+                  )}
                 </div>
-              )
+              ),
             },
             {
               key: '3',
-              label: (
-                <Space>
-                  <UploadCloud size={16} />
-                  <span>Tab 3: Upload Session Data</span>
-                </Space>
-              ),
+              label: <Space><UploadCloud size={16} /><span>Add a session</span></Space>,
               children: (
                 <div style={{ padding: '16px 8px', maxWidth: 750 }}>
-                  <Title level={4} style={{ marginBottom: 16 }}>
-                    Upload Multimodal Sensor Payload (sEMG, Kinematics & Acoustics)
-                  </Title>
                   <Form form={uploadForm} layout="vertical" onFinish={handleUploadSubmit}>
-                    <Form.Item
-                      name="title"
-                      label="Session Title / Identification"
-                      rules={[{ required: true, message: 'Please enter a title' }]}
-                    >
-                      <Input placeholder="e.g. Session SESS-1043 sEMG Waveform & Kinematics Report" size="large" />
+                    <Form.Item name="title" label="What was this session?" rules={[{ required: true, message: 'Give this session a title' }]}>
+                      <Input placeholder="e.g. Follow-up sEMG and jaw movement scan" size="large" />
                     </Form.Item>
 
                     <Row gutter={16}>
-                      <Col span={8}>
-                        <Form.Item name="fileType" label="Payload Type" initialValue="DICOM/JPEG">
-                          <Select size="large">
-                            <Option value="DICOM/JPEG">sEMG / Kinematic Image Plot</Option>
-                            <Option value="PDF">Acoustic & Vibration PDF Report</Option>
-                            <Option value="Raw Payload">JSON Sensor Payload</Option>
-                          </Select>
+                      <Col xs={24} sm={12}>
+                        <Form.Item name="semgRms" label="Muscle activity (µV)">
+                          <Input size="large" placeholder="Measured value" />
                         </Form.Item>
                       </Col>
-                      <Col span={8}>
-                        <Form.Item name="semgRms" label="Masseter RMS (µV)" initialValue={142.5}>
-                          <Input size="large" />
-                        </Form.Item>
-                      </Col>
-                      <Col span={8}>
-                        <Form.Item name="maxOpening" label="Max Opening (mm)" initialValue={34.5}>
-                          <Input size="large" />
+                      <Col xs={24} sm={12}>
+                        <Form.Item name="maxOpening" label="Jaw opening (mm)">
+                          <Input size="large" placeholder="Measured value" />
                         </Form.Item>
                       </Col>
                     </Row>
 
-                    <Form.Item label="Upload Session Sensor Data Dropzone">
+                    <Form.Item label="Attach a file (optional)">
                       <Upload.Dragger
                         name="files"
                         multiple={false}
+                        maxCount={1}
                         beforeUpload={() => false}
-                        onChange={(info) => setFileList(info.fileList)}
+                        fileList={fileList}
+                        onChange={(info) => setFileList(info.fileList.slice(-1))}
                         style={{ padding: '24px 0', background: '#F8FAFC', borderRadius: 8 }}
                       >
-                        <p className="ant-upload-drag-icon">
-                          <UploadCloud size={40} color="#005A9C" />
-                        </p>
+                        <p className="ant-upload-drag-icon"><UploadCloud size={40} color="#005A9C" /></p>
                         <p className="ant-upload-text" style={{ fontSize: 14, fontWeight: 600 }}>
-                          Click or drag sEMG, Kinematic CSV/DICOM, or Acoustic PDF files here
+                          Click or drag a scan or report here
                         </p>
                         <p className="ant-upload-hint" style={{ fontSize: 12, color: '#667085' }}>
-                          Accepts raw sEMG signals (µV), jaw deviation recordings, and acoustic joint click events.
+                          PDF, image, or sensor data file.
                         </p>
                       </Upload.Dragger>
                     </Form.Item>
 
-                    <Form.Item
-                      name="doctorNotes"
-                      label="Doctor Clinical Findings & TMD Assessment Notes"
-                      rules={[{ required: true, message: 'Please attach clinical notes' }]}
-                    >
-                      <Input.TextArea
-                        rows={4}
-                        placeholder="Enter clinical observations regarding masseter fatigue, crepitus, and TMD risk score confirmation..."
-                      />
+                    <Form.Item name="doctorNotes" label="Your notes" rules={[{ required: true, message: 'Add your notes' }]}>
+                      <Input.TextArea rows={4} placeholder="What you found and what happens next" />
                     </Form.Item>
 
-                    <Button type="primary" htmlType="submit" size="large" icon={<UploadCloud size={18} />} block>
-                      Upload Session Payload & Update Timeline
+                    <Button type="primary" htmlType="submit" size="large" icon={<UploadCloud size={18} />} loading={uploading} block>
+                      Save to patient record
                     </Button>
                   </Form>
                 </div>
-              )
-            }
+              ),
+            },
           ]}
         />
       </Card>

@@ -1,163 +1,166 @@
 import React, { useState } from 'react';
-import { Row, Col, Card, Typography, Table, Tag, Button, Space, Drawer, Form, Input, DatePicker, Select, message, Badge } from 'antd';
-import { Users, Calendar, AlertTriangle, CheckCircle, XCircle, Send, Clock, UserCheck, ChevronRight } from 'lucide-react';
+import {
+  Row, Col, Card, Typography, Tag, Button, Space, Modal, Form,
+  Input, DatePicker, Select, Spin, Alert, App as AntdApp
+} from 'antd';
+import {
+  Users, AlertTriangle, CheckCircle, XCircle, Clock, ChevronRight,
+  CalendarClock, CalendarPlus, RefreshCw
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
-import { useData } from '../../context/DataContext';
 import dayjs from 'dayjs';
+import { useAuth } from '../../context/AuthContext';
+import { useDoctorData } from '../../hooks/useDoctorData';
+import { ScreeningTag } from '../../components/Screening';
 
 const { Title, Text, Paragraph } = Typography;
 const { Option } = Select;
 
+const VISIT_TYPES = [
+  'Doctor Follow-up',
+  'TMD Risk Assessment',
+  'Acute TMD Assessment',
+  'Routine Neuromuscular Check',
+];
+
+const formatVisit = (iso) => dayjs(iso).format('ddd, D MMM · h:mm A');
+
+const StatCard = ({ label, value, color, background, icon: Icon }) => (
+  <Card className="metric-card">
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div>
+        <Text type="secondary" style={{ fontSize: 13 }}>{label}</Text>
+        <Title level={2} style={{ margin: '4px 0 0 0', color }}>{value}</Title>
+      </div>
+      <div style={{ width: 44, height: 44, borderRadius: 10, background, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon size={24} color={color} />
+      </div>
+    </div>
+  </Card>
+);
+
 export const DoctorDashboard = () => {
+  const { message } = AntdApp.useApp();
   const { currentUser } = useAuth();
-  const { patients, appointments, emergencyAlerts, updateAppointmentStatus, bookAppointment } = useData();
+  const {
+    patients, appointments, emergencies, loading, error, reload,
+    bookAppointment, setAppointmentStatus,
+  } = useDoctorData();
   const navigate = useNavigate();
 
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [pushForm] = Form.useForm();
+  const [isBookingOpen, setIsBookingOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [bookingForm] = Form.useForm();
 
-  // Filter doctor's assigned patients & appointments
-  const doctorId = currentUser?.id || 'd-201';
-  const myPatients = patients.filter((p) => p.assignedDoctorId === doctorId);
-  const pendingRequests = appointments.filter((a) => a.doctorId === doctorId && a.status === 'PENDING');
-  const activeEmergencies = emergencyAlerts.filter((e) => e.status === 'ACTIVE');
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: 80 }}>
+        <Spin size="large" />
+        <div style={{ marginTop: 12, color: '#667085' }}>Loading your day...</div>
+      </div>
+    );
+  }
 
-  const handleApprove = (aptId) => {
-    updateAppointmentStatus(aptId, 'ACCEPTED');
-    message.success('Appointment request approved.');
+  if (error) {
+    return <Alert type="error" showIcon message="Could not load your dashboard" description={error} />;
+  }
+
+  const now = dayjs();
+  const requests = appointments.filter((a) => a.status === 'PENDING');
+  const upcoming = appointments.filter(
+    (a) => a.status === 'ACCEPTED' && dayjs(a.appointment_date).isAfter(now)
+  );
+  const activeEmergencies = emergencies.filter((e) => e.status === 'ACTIVE');
+
+  const handleDecision = async (appointment, status) => {
+    const { ok, error: err } = await setAppointmentStatus(appointment.id, status);
+    if (!ok) return message.error(err);
+    message.success(
+      status === 'ACCEPTED'
+        ? `Confirmed ${appointment.patient_name} for ${formatVisit(appointment.appointment_date)}.`
+        : `Declined ${appointment.patient_name}'s request.`
+    );
   };
 
-  const handleReject = (aptId) => {
-    updateAppointmentStatus(aptId, 'DECLINED');
-    message.warning('Appointment request declined.');
-  };
-
-  const handlePushAppointmentSubmit = (values) => {
-    const targetPatient = patients.find((p) => p.id === values.patientId);
-    if (!targetPatient) return;
-
-    bookAppointment({
-      patientId: targetPatient.id,
-      patientName: targetPatient.name,
-      doctorId: currentUser.id,
-      doctorName: currentUser.name,
-      specialty: currentUser.specialization,
-      date: dayjs(values.date).format('YYYY-MM-DD HH:mm'),
-      symptoms: `Physician Initiated Follow-up: ${values.reason}`,
-      type: 'Doctor Follow-up Push'
+  const handleBooking = async (values) => {
+    setSaving(true);
+    const { ok, error: err } = await bookAppointment({
+      patient_id: values.patient_id,
+      appointment_date: values.appointment_date.toISOString(),
+      appointment_type: values.appointment_type,
+      symptom_description: values.symptom_description || null,
     });
+    setSaving(false);
+    if (!ok) return message.error(err);
 
-    message.success(`Follow-up invitation dispatched to ${targetPatient.name}`);
-    setIsDrawerOpen(false);
-    pushForm.resetFields();
+    const name = patients.find((p) => p.id === values.patient_id)?.full_name || 'Patient';
+    message.success(`${name} booked for ${formatVisit(values.appointment_date)}. The front desk can see it too.`);
+    setIsBookingOpen(false);
+    bookingForm.resetFields();
   };
 
   return (
     <div>
-      {/* Title */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
         <div>
-          <Title level={2} style={{ margin: 0 }}>Doctor Overview & Request Queue</Title>
-          <Text type="secondary">Attending Physician: <strong>{currentUser?.name}</strong> • Specialty: <strong>{currentUser?.specialization}</strong></Text>
+          <Title level={2} style={{ margin: 0 }}>My Day</Title>
+          <Text type="secondary">
+            {currentUser?.name}
+            {currentUser?.specialization ? ` · ${currentUser.specialization}` : ''}
+          </Text>
         </div>
-
-        <Button
-          type="primary"
-          icon={<Send size={16} />}
-          onClick={() => setIsDrawerOpen(true)}
-          size="large"
-        >
-          Push Appointment Request to Patient
-        </Button>
+        <Space>
+          <Button icon={<RefreshCw size={15} />} onClick={reload}>Refresh</Button>
+          <Button type="primary" size="large" icon={<CalendarPlus size={16} />} onClick={() => setIsBookingOpen(true)}>
+            Book a visit
+          </Button>
+        </Space>
       </div>
 
-      {/* KPI Cards */}
       <Row gutter={[20, 20]} style={{ marginBottom: 24 }}>
         <Col xs={24} sm={8}>
-          <Card className="metric-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <Text type="secondary" style={{ fontSize: 13 }}>Assigned Patients</Text>
-                <Title level={2} style={{ margin: '4px 0 0 0', color: '#005A9C' }}>{myPatients.length}</Title>
-              </div>
-              <div style={{ width: 44, height: 44, borderRadius: 10, background: '#E6F0FA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Users size={24} color="#005A9C" />
-              </div>
-            </div>
-          </Card>
+          <StatCard label="MY PATIENTS" value={patients.length} color="#005A9C" background="#E6F0FA" icon={Users} />
         </Col>
-
         <Col xs={24} sm={8}>
-          <Card className="metric-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <Text type="secondary" style={{ fontSize: 13 }}>Pending Requests</Text>
-                <Title level={2} style={{ margin: '4px 0 0 0', color: '#00A896' }}>{pendingRequests.length}</Title>
-              </div>
-              <div style={{ width: 44, height: 44, borderRadius: 10, background: '#E6F6F4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Clock size={24} color="#00A896" />
-              </div>
-            </div>
-          </Card>
+          <StatCard label="WAITING FOR MY REPLY" value={requests.length} color="#D97706" background="#FEF3C7" icon={Clock} />
         </Col>
-
         <Col xs={24} sm={8}>
-          <Card className="metric-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <Text type="secondary" style={{ fontSize: 13 }}>Active Emergencies</Text>
-                <Title level={2} style={{ margin: '4px 0 0 0', color: '#D90429' }}>{activeEmergencies.length}</Title>
-              </div>
-              <div style={{ width: 44, height: 44, borderRadius: 10, background: '#FFE6E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <AlertTriangle size={24} color="#D90429" />
-              </div>
-            </div>
-          </Card>
+          <StatCard label="NEED URGENT HELP" value={activeEmergencies.length} color="#D90429" background="#FFE6E6" icon={AlertTriangle} />
         </Col>
       </Row>
 
       <Row gutter={[24, 24]}>
-        {/* Incoming Appointment Requests Queue */}
+        {/* Requests awaiting a yes/no */}
         <Col xs={24} lg={14}>
           <Card
             className="metric-card"
-            title={
-              <Space>
-                <Clock size={18} color="#005A9C" />
-                <span style={{ fontWeight: 600 }}>Appointment Management Queue</span>
-              </Space>
-            }
-            extra={<Tag color="warning">{pendingRequests.length} Pending</Tag>}
+            title={<Space><Clock size={18} color="#005A9C" /><span style={{ fontWeight: 600 }}>Requests waiting for you</span></Space>}
+            extra={requests.length > 0 ? <Tag color="warning">{requests.length} waiting</Tag> : null}
           >
-            {pendingRequests.length > 0 ? (
+            {requests.length > 0 ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                {pendingRequests.map((req) => (
+                {requests.map((req) => (
                   <div
                     key={req.id}
                     style={{
-                      border: '1px solid #E4E7EC',
-                      borderRadius: 10,
-                      padding: 16,
-                      background: '#FAFAFA',
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      gap: 12
+                      border: '1px solid #E4E7EC', borderRadius: 10, padding: 16, background: '#FAFAFA',
+                      display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                      flexWrap: 'wrap', gap: 12
                     }}
                   >
                     <div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Text strong style={{ fontSize: 15, color: '#1D2939' }}>{req.patientName}</Text>
-                        <Tag color="blue">{req.type}</Tag>
+                      <Space>
+                        <Text strong style={{ fontSize: 15 }}>{req.patient_name}</Text>
+                        <Tag color="blue">{req.appointment_type}</Tag>
+                      </Space>
+                      <div style={{ fontSize: 13, color: '#344054', marginTop: 4 }}>
+                        Asked for <strong>{formatVisit(req.appointment_date)}</strong>
                       </div>
-                      <div style={{ fontSize: 12, color: '#667085', marginTop: 4 }}>
-                        📅 Requested Time: <strong>{req.date}</strong>
-                      </div>
-                      <Paragraph type="secondary" style={{ margin: '6px 0 0 0', fontSize: 13 }}>
-                        Symptoms: "{req.symptoms}"
-                      </Paragraph>
+                      {req.symptom_description && (
+                        <Paragraph type="secondary" style={{ margin: '6px 0 0 0', fontSize: 13 }}>
+                          “{req.symptom_description}”
+                        </Paragraph>
+                      )}
                     </div>
 
                     <Space>
@@ -165,16 +168,12 @@ export const DoctorDashboard = () => {
                         type="primary"
                         icon={<CheckCircle size={16} />}
                         style={{ backgroundColor: '#00A896', borderColor: '#00A896' }}
-                        onClick={() => handleApprove(req.id)}
+                        onClick={() => handleDecision(req, 'ACCEPTED')}
                       >
-                        Approve
+                        Accept
                       </Button>
-                      <Button
-                        danger
-                        icon={<XCircle size={16} />}
-                        onClick={() => handleReject(req.id)}
-                      >
-                        Reject
+                      <Button danger icon={<XCircle size={16} />} onClick={() => handleDecision(req, 'DECLINED')}>
+                        Decline
                       </Button>
                     </Space>
                   </div>
@@ -183,102 +182,149 @@ export const DoctorDashboard = () => {
             ) : (
               <div style={{ textAlign: 'center', padding: '40px 0' }}>
                 <CheckCircle size={44} color="#00A896" style={{ marginBottom: 12 }} />
-                <Paragraph type="secondary">Queue is clear! No pending appointment requests.</Paragraph>
+                <Paragraph type="secondary">Nothing waiting. You're all caught up.</Paragraph>
               </div>
+            )}
+          </Card>
+
+          <Card
+            className="metric-card"
+            style={{ marginTop: 24 }}
+            title={<Space><CalendarClock size={18} color="#005A9C" /><span style={{ fontWeight: 600 }}>Confirmed visits coming up</span></Space>}
+          >
+            {upcoming.length === 0 ? (
+              <Text type="secondary">Nothing booked yet.</Text>
+            ) : (
+              upcoming.map((a) => (
+                <div
+                  key={a.id}
+                  style={{
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    padding: '10px 0', borderBottom: '1px solid #F2F4F7', gap: 12, flexWrap: 'wrap'
+                  }}
+                >
+                  <div>
+                    <Text strong>{a.patient_name}</Text>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>{a.appointment_type}</Text>
+                  </div>
+                  <Text strong style={{ fontSize: 13 }}>{formatVisit(a.appointment_date)}</Text>
+                </div>
+              ))
             )}
           </Card>
         </Col>
 
-        {/* Assigned Patients Directory Preview */}
+        {/* My patients */}
         <Col xs={24} lg={10}>
           <Card
             className="metric-card"
-            title={
-              <Space>
-                <Users size={18} color="#005A9C" />
-                <span style={{ fontWeight: 600 }}>My Assigned Patients</span>
-              </Space>
-            }
-            extra={
-              <Button type="link" onClick={() => navigate('/doctor/patients')}>
-                Full Directory <ChevronRight size={14} />
-              </Button>
-            }
+            title={<Space><Users size={18} color="#005A9C" /><span style={{ fontWeight: 600 }}>My patients</span></Space>}
+            extra={<Button type="link" onClick={() => navigate('/doctor/patients')}>See all <ChevronRight size={14} /></Button>}
           >
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {myPatients.map((patient) => (
-                <div
-                  key={patient.id}
-                  onClick={() => navigate(`/doctor/patient/${patient.id}`)}
-                  style={{
-                    padding: 12,
-                    borderRadius: 8,
-                    border: '1px solid #EAECF0',
-                    background: '#FFFFFF',
-                    cursor: 'pointer',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    transition: 'border 0.2s'
-                  }}
-                >
-                  <div>
-                    <Text strong style={{ fontSize: 14, display: 'block', color: '#005A9C' }}>{patient.name}</Text>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      Age: {patient.age} • Blood Group: {patient.bloodGroup} • Location: {patient.location}
-                    </Text>
+            {patients.length === 0 ? (
+              <Text type="secondary">No patients assigned to you yet. The front desk assigns them.</Text>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {patients.map((p) => (
+                  <div
+                    key={p.id}
+                    onClick={() => navigate(`/doctor/patient/${p.id}`)}
+                    style={{
+                      padding: 12, borderRadius: 8, border: '1px solid #EAECF0', background: '#FFFFFF',
+                      cursor: 'pointer', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8
+                    }}
+                  >
+                    <div>
+                      <Text strong style={{ fontSize: 14, display: 'block', color: '#005A9C' }}>{p.full_name}</Text>
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        {[p.blood_group, p.location].filter(Boolean).join(' · ')}
+                      </Text>
+                    </div>
+                    <ScreeningTag screening={p.latest_screening} />
                   </div>
-                  <Tag color={patient.status === 'Stable' ? 'green' : 'orange'}>{patient.status}</Tag>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {activeEmergencies.length > 0 && (
+            <Card
+              className="metric-card"
+              style={{ marginTop: 24, border: '2px solid #D90429' }}
+              title={<Space><AlertTriangle size={18} color="#D90429" /><span style={{ fontWeight: 600 }}>Needs urgent help</span></Space>}
+            >
+              {activeEmergencies.map((e) => (
+                <div key={e.id} style={{ padding: '8px 0', borderBottom: '1px solid #F2F4F7' }}>
+                  <Text strong style={{ color: '#D90429' }}>{e.patient_name}</Text>
+                  <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                    {formatVisit(e.triggered_at)}{e.location ? ` · ${e.location}` : ''}
+                  </Text>
+                  <Text style={{ fontSize: 13 }}>{e.reason}</Text>
                 </div>
               ))}
-            </div>
-          </Card>
+            </Card>
+          )}
         </Col>
       </Row>
 
-      {/* Appointment Management Drawer (Push Request to Patient) */}
-      <Drawer
-        title="Push Follow-up Request to Patient"
-        placement="right"
-        width={420}
-        onClose={() => setIsDrawerOpen(false)}
-        open={isDrawerOpen}
+      {/* Book a visit */}
+      <Modal
+        open={isBookingOpen}
+        onCancel={() => setIsBookingOpen(false)}
+        title="Book a visit"
+        footer={null}
+        destroyOnHidden
       >
-        <Form form={pushForm} layout="vertical" onFinish={handlePushAppointmentSubmit}>
-          <Form.Item
-            name="patientId"
-            label="Select Assigned Patient"
-            rules={[{ required: true, message: 'Please select a patient' }]}
-          >
-            <Select placeholder="Choose patient">
-              {myPatients.map((p) => (
-                <Option key={p.id} value={p.id}>{p.name} ({p.location})</Option>
+        <Form
+          form={bookingForm}
+          layout="vertical"
+          onFinish={handleBooking}
+          initialValues={{ appointment_type: 'Doctor Follow-up' }}
+          preserve={false}
+        >
+          <Form.Item name="patient_id" label="Patient" rules={[{ required: true, message: 'Choose a patient' }]}>
+            <Select placeholder="Choose one of your patients" size="large">
+              {patients.map((p) => (
+                <Option key={p.id} value={p.id}>
+                  {p.full_name}{p.location ? ` — ${p.location}` : ''}
+                </Option>
               ))}
             </Select>
           </Form.Item>
 
-          <Form.Item
-            name="date"
-            label="Required Consultation Date & Time"
-            rules={[{ required: true }]}
-            initialValue={dayjs().add(2, 'day')}
-          >
-            <DatePicker showTime style={{ width: '100%' }} format="YYYY-MM-DD HH:mm" />
+          <Form.Item name="appointment_date" label="Date & time" rules={[{ required: true, message: 'Pick a date and time' }]}>
+            <DatePicker
+              showTime={{ format: 'HH:mm', minuteStep: 15 }}
+              format="ddd, D MMM YYYY · HH:mm"
+              style={{ width: '100%' }}
+              size="large"
+              disabledDate={(d) => d && d < dayjs().startOf('day')}
+            />
           </Form.Item>
 
-          <Form.Item
-            name="reason"
-            label="Clinical Reason / Instructions for Patient"
-            rules={[{ required: true, message: 'Please specify the reason' }]}
-          >
-            <Input.TextArea rows={4} placeholder="e.g. Urgent review of post-op ECG scans and medication adjustment..." />
+          <Form.Item name="appointment_type" label="Visit type">
+            <Select size="large">
+              {VISIT_TYPES.map((t) => <Option key={t} value={t}>{t}</Option>)}
+            </Select>
           </Form.Item>
 
-          <Button type="primary" htmlType="submit" size="large" block icon={<Send size={16} />}>
-            Dispatch Invitation Notification
-          </Button>
+          <Form.Item name="symptom_description" label="Reason / note (optional)">
+            <Input.TextArea rows={2} placeholder="Why you want to see them" />
+          </Form.Item>
+
+          <Alert
+            type="info"
+            showIcon
+            style={{ marginBottom: 16 }}
+            message="This appears on the front desk's screen straight away."
+          />
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
+            <Button onClick={() => setIsBookingOpen(false)}>Cancel</Button>
+            <Button type="primary" htmlType="submit" loading={saving}>Confirm booking</Button>
+          </div>
         </Form>
-      </Drawer>
+      </Modal>
     </div>
   );
 };

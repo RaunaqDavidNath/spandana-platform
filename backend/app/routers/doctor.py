@@ -11,12 +11,16 @@ from ..models.doctor import Doctor
 from ..models.patient import Patient
 from ..models.appointment import Appointment, AppointmentStatus
 from ..models.medical_record import MedicalRecord
+from ..models.emergency_alert import EmergencyAlert
 from ..schemas.doctor import DoctorOut
 from ..schemas.patient import PatientOut
-from ..schemas.appointment import AppointmentOut, AppointmentUpdate
+from ..schemas.appointment import AppointmentOut, AppointmentUpdate, DoctorAppointmentCreate
 from ..schemas.medical_record import MedicalRecordOut
 from ..auth.dependencies import require_role
 from ..config import settings
+from ..utils import as_utc, appointment_out, find_clash, OPEN_STATUSES
+
+from datetime import datetime, timezone
 
 import json
 
@@ -80,10 +84,11 @@ def get_patient_records(
                 "file_url": r.file_url,
                 "file_type": r.file_type,
                 "doctor_notes": r.doctor_notes,
+                "doctor_name": r.doctor.full_name if r.doctor else None,
                 "semg_data": r.semg_data,
                 "kinematics_data": r.kinematics_data,
                 "acoustic_events": r.acoustic_events,
-                "created_at": r.created_at.isoformat(),
+                "created_at": as_utc(r.created_at).isoformat(),
             }
             for r in records
         ],
@@ -199,12 +204,83 @@ def get_appointments(
     current_user: User = Depends(DoctorRequired),
     db: Session = Depends(get_db),
 ):
-    """Get all appointments for this doctor."""
+    """Every appointment for this doctor, soonest first.
+
+    Uses the same shape as the manager's list, so both dashboards read
+    identical data for the same visit.
+    """
     doctor = _get_doctor_or_404(current_user, db)
-    appointments = (
-        db.query(Appointment)
-        .filter(Appointment.doctor_id == doctor.id)
-        .order_by(Appointment.appointment_date.desc())
+    appointments = db.query(Appointment).filter(Appointment.doctor_id == doctor.id).all()
+    ordered = sorted(appointments, key=lambda a: as_utc(a.appointment_date))
+    return [appointment_out(a) for a in ordered]
+
+
+@router.post("/appointments", status_code=201)
+def create_appointment(
+    payload: DoctorAppointmentCreate,
+    current_user: User = Depends(DoctorRequired),
+    db: Session = Depends(get_db),
+):
+    """Doctor books a visit for one of their own patients.
+
+    Written straight to the shared appointments table, so it shows up on the
+    manager's desk the moment it is saved.
+    """
+    doctor = _get_doctor_or_404(current_user, db)
+    patient = db.query(Patient).filter(Patient.id == payload.patient_id).first()
+    if not patient:
+        raise HTTPException(status_code=404, detail="Patient not found.")
+    if patient.assigned_doctor_id != doctor.id:
+        raise HTTPException(
+            status_code=403,
+            detail="Access denied. This patient is not assigned to you.",
+        )
+
+    when = as_utc(payload.appointment_date)
+    if when < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Appointment time is in the past.")
+
+    clash = find_clash(doctor, when)
+    if clash:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "You already have an appointment at that time "
+                f"({clash.patient.full_name if clash.patient else 'another patient'})."
+            ),
+        )
+
+    appointment = Appointment(
+        patient_id=patient.id,
+        doctor_id=doctor.id,
+        appointment_date=when,
+        appointment_type=payload.appointment_type or "Doctor Follow-up",
+        symptom_description=payload.symptom_description,
+        # The doctor scheduling it is the confirmation.
+        status=AppointmentStatus.ACCEPTED,
+    )
+    db.add(appointment)
+    db.commit()
+    db.refresh(appointment)
+    return appointment_out(appointment)
+
+
+@router.get("/emergencies")
+def list_emergencies(
+    current_user: User = Depends(DoctorRequired),
+    db: Session = Depends(get_db),
+):
+    """Emergency alerts raised by this doctor's own patients."""
+    doctor = _get_doctor_or_404(current_user, db)
+    patient_ids = [p.id for p in doctor.assigned_patients]
+    if not patient_ids:
+        return []
+
+    alerts = (
+        db.query(EmergencyAlert)
+        .filter(EmergencyAlert.patient_id.in_(patient_ids))
+        .order_by(EmergencyAlert.triggered_at.desc())
+        .limit(50)
         .all()
     )
     return [
@@ -212,10 +288,12 @@ def get_appointments(
             "id": a.id,
             "patient_id": a.patient_id,
             "patient_name": a.patient.full_name if a.patient else "Unknown",
-            "appointment_date": a.appointment_date.isoformat(),
+            "assigned_doctor_name": doctor.full_name,
+            "location": a.patient.location if a.patient else None,
             "status": a.status.value,
-            "appointment_type": a.appointment_type,
-            "symptom_description": a.symptom_description,
+            "reason": a.reason,
+            "triggered_at": as_utc(a.triggered_at).isoformat(),
+            "resolved_at": as_utc(a.resolved_at).isoformat() if a.resolved_at else None,
         }
-        for a in appointments
+        for a in alerts
     ]

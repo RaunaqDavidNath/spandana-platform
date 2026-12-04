@@ -4,22 +4,20 @@ import {
   AlertTriangle,
   User,
   LogOut,
-  Shield,
   Activity,
-  Heart,
-  UserCheck,
+  Bell,
   ChevronDown
 } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useData } from '../../context/DataContext';
 
 const { Header } = Layout;
 
-export const AppHeader = ({ onOpenEmergencyModal }) => {
+export const AppHeader = ({ onOpenEmergencyModal, activeAlertCount = 0 }) => {
   const { currentUser, logout } = useAuth();
-  const { emergencyAlerts } = useData();
+  const navigate = useNavigate();
 
-  const activeAlertsCount = emergencyAlerts.filter((a) => a.status === 'ACTIVE').length;
+  const isPatient = currentUser?.role === 'PATIENT';
 
   const getRoleBadge = (role) => {
     switch (role) {
@@ -106,8 +104,10 @@ export const AppHeader = ({ onOpenEmergencyModal }) => {
 
       {/* Emergency Button & User Profile */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-        <Tooltip title="Trigger Urgent TMD Emergency Escalation Alert">
-          <Badge count={activeAlertsCount > 0 ? activeAlertsCount : 0} overflowCount={99}>
+        {/* Patients RAISE alerts; staff only VIEW them. Two different jobs,
+            so they get two visibly different controls. */}
+        {isPatient ? (
+          <Tooltip title="Only for urgent jaw pain or a locked jaw that needs help now">
             <Button
               type="primary"
               danger
@@ -124,10 +124,44 @@ export const AppHeader = ({ onOpenEmergencyModal }) => {
                 gap: 6
               }}
             >
-              EMERGENCY SOS
+              Get urgent help
             </Button>
-          </Badge>
-        </Tooltip>
+          </Tooltip>
+        ) : (
+          <Tooltip
+            title={
+              activeAlertCount > 0
+                ? `${activeAlertCount} patient${activeAlertCount === 1 ? '' : 's'} need urgent help`
+                : 'No patients need urgent help right now'
+            }
+          >
+            <Badge count={activeAlertCount} overflowCount={99}>
+              <Button
+                size="middle"
+                danger={activeAlertCount > 0}
+                icon={<Bell size={17} />}
+                onClick={() =>
+                  navigate(
+                    currentUser?.role === 'SYSTEM_MANAGER'
+                      ? '/manager/users'
+                      : '/doctor/dashboard'
+                  )
+                }
+                style={{
+                  height: 40,
+                  padding: '0 16px',
+                  borderRadius: 20,
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontWeight: 600
+                }}
+              >
+                Urgent alerts
+              </Button>
+            </Badge>
+          </Tooltip>
+        )}
 
         <Dropdown menu={userMenu} trigger={['click']}>
           <div

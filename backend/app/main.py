@@ -6,7 +6,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import engine, Base
-from .routers import auth, patient, doctor, manager
+from .routers import auth, patient, doctor, manager, screenings
 
 
 @asynccontextmanager
@@ -54,6 +54,7 @@ app.include_router(auth.router)
 app.include_router(patient.router)
 app.include_router(doctor.router)
 app.include_router(manager.router)
+app.include_router(screenings.router)
 
 # ─── Static file serving for uploaded files ──────────────────────────────────
 if os.path.exists(settings.upload_dir):

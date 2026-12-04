@@ -75,16 +75,16 @@ export const Login = () => {
               </Title>
 
               <Paragraph type="secondary" style={{ fontSize: 15, marginBottom: 24 }}>
-                Multimodal digital pipeline quantifying jaw neuromuscular dysfunction and TMD Risk Scores through sEMG signals, jaw kinematics, and acoustic vibration tracking.
+                Screening for TMD (jaw joint disorder) signs from muscle and jaw movement recordings. A research tool, not a diagnosis.
               </Paragraph>
 
               <Space direction="vertical" size="middle" style={{ width: '100%' }}>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                   <ShieldCheck size={20} color="#00A896" style={{ marginTop: 2 }} />
                   <div>
-                    <Text strong>Multimodal Sensor Payloads (sEMG + Kinematics)</Text>
+                    <Text strong>Muscle and movement sensors</Text>
                     <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
-                      Masseter activation RMS, muscle asymmetry %, and max jaw opening ROM.
+                      Your recording is checked by a trained model and saved to your account.
                     </Text>
                   </div>
                 </div>
@@ -92,9 +92,9 @@ export const Login = () => {
                 <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
                   <ShieldAlert size={20} color="#D90429" style={{ marginTop: 2 }} />
                   <div>
-                    <Text strong>24/7 TMD Emergency & Spasm Triage</Text>
+                    <Text strong>Urgent help alerts</Text>
                     <Text type="secondary" style={{ display: 'block', fontSize: 13 }}>
-                      Real-time alert dispatch to attending specialist & operations control room.
+                      Alerts reach your doctor and the front desk.
                     </Text>
                   </div>
                 </div>

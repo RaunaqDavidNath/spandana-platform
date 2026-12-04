@@ -2,80 +2,6 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 
 const AuthContext = createContext();
 
-export const DEMO_USERS = [
-  {
-    role: 'SYSTEM_MANAGER',
-    name: 'Ankush',
-    email: 'ankush@sample.com',
-    password: 'samplemanager',
-    age: 22,
-    department: 'System Oversight & Ops',
-  },
-  {
-    role: 'SYSTEM_MANAGER',
-    name: 'Ankita',
-    email: 'ankita@sample.com',
-    password: 'samplemanager',
-    age: 22,
-    department: 'Operations Oversight',
-  },
-  {
-    role: 'DOCTOR',
-    name: 'Dr. Aditi',
-    email: 'aditi@sample.com',
-    password: 'sampledoctor',
-    age: 37,
-    specialization: 'Radiology & sEMG Diagnostics',
-  },
-  {
-    role: 'DOCTOR',
-    name: 'Dr. Krrish',
-    email: 'krish@sample.com',
-    password: 'sampledoctor',
-    age: 42,
-    specialization: 'Craniofacial Orthopedics & TMD Specialist',
-  },
-  {
-    role: 'PATIENT',
-    name: 'Raunaq',
-    email: 'raunaq@sample.com',
-    password: 'samplepatient',
-    age: 88,
-    blood_group: 'B+',
-    tmd_risk_level: 'MODERATE',
-    tmd_risk_score: 68,
-    assigned_doctor_name: 'Dr. Aditi',
-  },
-  {
-    role: 'PATIENT',
-    name: 'Simran',
-    email: 'simran@sample.com',
-    password: 'samplepatient',
-    age: 65,
-    blood_group: 'A+',
-    tmd_risk_level: 'HIGH',
-    tmd_risk_score: 84,
-    assigned_doctor_name: 'Dr. Krrish',
-  },
-  {
-    role: 'PATIENT',
-    name: 'Rahul',
-    email: 'rahul@sample.com',
-    password: 'samplepatient',
-    age: 45,
-    blood_group: 'O+',
-    tmd_risk_level: 'LOW',
-    tmd_risk_score: 32,
-    assigned_doctor_name: 'Dr. Aditi',
-  },
-];
-
-export const MOCK_USERS = {
-  PATIENT: DEMO_USERS.find(u => u.email === 'raunaq@sample.com'),
-  DOCTOR: DEMO_USERS.find(u => u.email === 'aditi@sample.com'),
-  SYSTEM_MANAGER: DEMO_USERS.find(u => u.email === 'ankush@sample.com'),
-};
-
 export const AuthProvider = ({ children }) => {
   const [currentUser, setCurrentUser] = useState(() => {
     const savedUser = localStorage.getItem('spandana_user');
@@ -125,16 +51,18 @@ export const AuthProvider = ({ children }) => {
 
       if (res.ok) {
         const data = await res.json();
-        const demoInfo = DEMO_USERS.find(u => u.email === email) || {};
         const userObj = {
           id: data.user_id,
           user_id: data.user_id,
-          name: data.full_name || demoInfo.name || email,
-          email: email,
+          name: data.full_name || email,
+          email,
           role: data.role,
-          token: data.access_token,
-          ...demoInfo,
         };
+        // Persist synchronously: the redirect after login mounts pages that read
+        // the token from localStorage immediately, before the state effect runs.
+        localStorage.setItem('spandana_token', data.access_token);
+        localStorage.setItem('spandana_role', userObj.role);
+        localStorage.setItem('spandana_user', JSON.stringify(userObj));
         setCurrentUser(userObj);
         setToken(data.access_token);
         return { success: true, user: userObj };
@@ -143,31 +71,7 @@ export const AuthProvider = ({ children }) => {
         return { success: false, error: errorData.detail || 'Authentication failed' };
       }
     } catch (err) {
-      console.warn('Backend API connection failed, attempting local fallback for demo credentials:', err);
-      // Fallback matching demo users if backend is unreachable
-      const match = DEMO_USERS.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password);
-      if (match) {
-        const fallbackUser = {
-          id: `u-${match.name.toLowerCase()}`,
-          user_id: `u-${match.name.toLowerCase()}`,
-          name: match.name,
-          email: match.email,
-          role: match.role,
-          ...match,
-        };
-        const fakeToken = `mock-token-${Date.now()}`;
-        setCurrentUser(fallbackUser);
-        setToken(fakeToken);
-        return { success: true, user: fallbackUser };
-      }
-      return { success: false, error: 'Cannot connect to backend server and invalid fallback credentials.' };
-    }
-  };
-
-  const switchRole = (roleKey) => {
-    const defaultUser = MOCK_USERS[roleKey] || DEMO_USERS[0];
-    if (defaultUser) {
-      return login(defaultUser.email, defaultUser.password);
+      return { success: false, error: 'Cannot reach the server. Is the backend running on port 8000?' };
     }
   };
 
@@ -180,7 +84,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ currentUser, token, login, switchRole, logout, DEMO_USERS }}>
+    <AuthContext.Provider value={{ currentUser, token, login, logout }}>
       {children}
     </AuthContext.Provider>
   );

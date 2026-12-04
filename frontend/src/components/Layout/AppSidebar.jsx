@@ -7,7 +7,8 @@ import {
   FileText,
   Users,
   ShieldAlert,
-  UserCheck
+  UserCheck,
+  Activity
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -39,7 +40,7 @@ export const AppSidebar = () => {
       {
         key: '/patient/records',
         icon: <FileText size={18} />,
-        label: 'Medical Scans & Lab'
+        label: 'Medical Records'
       }
     ];
   } else if (role === 'DOCTOR') {
@@ -47,26 +48,28 @@ export const AppSidebar = () => {
       {
         key: '/doctor/dashboard',
         icon: <LayoutDashboard size={18} />,
-        label: 'Doctor Overview'
+        label: 'My Day'
       },
       {
         key: '/doctor/patients',
         icon: <Users size={18} />,
-        label: 'Assigned Patients'
-      }
+        label: 'My Patients'
+      },
+      { key: '/screening', icon: <Activity size={18} />, label: 'New Screening' }
     ];
   } else if (role === 'SYSTEM_MANAGER') {
     menuItems = [
       {
         key: '/manager/dashboard',
-        icon: <ShieldAlert size={18} />,
-        label: 'Control Center'
+        icon: <LayoutDashboard size={18} />,
+        label: 'Overview'
       },
       {
         key: '/manager/users',
         icon: <UserCheck size={18} />,
-        label: 'User Management & Assignments'
-      }
+        label: 'Assignment Desk'
+      },
+      { key: '/screening', icon: <Activity size={18} />, label: 'New Screening' }
     ];
   }
 

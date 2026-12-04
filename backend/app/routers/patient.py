@@ -12,6 +12,8 @@ from ..schemas.patient import PatientOut, PatientDashboard
 from ..schemas.appointment import AppointmentCreate, AppointmentOut
 from ..schemas.emergency_alert import EmergencyAlertCreate, EmergencyAlertOut
 from ..auth.dependencies import require_role
+from ..models.doctor import Doctor
+from ..utils import as_utc, appointment_out
 
 router = APIRouter(prefix="/api/v1/patient", tags=["Patient"])
 
@@ -61,10 +63,11 @@ def get_dashboard(
         upcoming_appointments=[
             {
                 "id": a.id,
-                "appointment_date": a.appointment_date.isoformat(),
+                "appointment_date": as_utc(a.appointment_date).isoformat(),
                 "status": a.status.value,
                 "appointment_type": a.appointment_type,
                 "doctor_id": a.doctor_id,
+                "doctor_name": a.doctor.full_name if a.doctor else None,
             }
             for a in upcoming
         ],
@@ -73,13 +76,12 @@ def get_dashboard(
                 "id": r.id,
                 "title": r.title,
                 "file_type": r.file_type,
-                "created_at": r.created_at.isoformat(),
-                "tmd_risk_score": patient.tmd_risk_score,
+                "created_at": as_utc(r.created_at).isoformat(),
             }
             for r in recent_records
         ],
         active_alerts=[
-            {"id": a.id, "reason": a.reason, "triggered_at": a.triggered_at.isoformat()}
+            {"id": a.id, "reason": a.reason, "triggered_at": as_utc(a.triggered_at).isoformat()}
             for a in active_alerts
         ],
     )
@@ -93,10 +95,15 @@ def book_appointment(
 ):
     """Request an appointment with a specified doctor."""
     patient = _get_patient_or_404(current_user, db)
+    doctor = db.query(Doctor).filter(Doctor.id == payload.doctor_id).first()
+    if not doctor or not doctor.user.is_active:
+        raise HTTPException(status_code=404, detail="Doctor not found.")
+    if as_utc(payload.appointment_date) < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Appointment time is in the past.")
     appointment = Appointment(
         patient_id=patient.id,
         doctor_id=payload.doctor_id,
-        appointment_date=payload.appointment_date,
+        appointment_date=as_utc(payload.appointment_date),
         appointment_type=payload.appointment_type,
         symptom_description=payload.symptom_description,
         status=AppointmentStatus.PENDING,
@@ -126,10 +133,11 @@ def get_records(
             "file_url": r.file_url,
             "session_id": r.session_id,
             "doctor_notes": r.doctor_notes,
+            "doctor_name": r.doctor.full_name if r.doctor else None,
             "semg_data": r.semg_data,
             "kinematics_data": r.kinematics_data,
             "acoustic_events": r.acoustic_events,
-            "created_at": r.created_at.isoformat(),
+            "created_at": as_utc(r.created_at).isoformat(),
         }
         for r in records
     ]
@@ -155,3 +163,24 @@ def trigger_emergency(
     out = EmergencyAlertOut.model_validate(alert)
     out.patient_name = patient.full_name
     return out
+
+
+@router.get("/screenings")
+def get_screenings(current_user: User = Depends(PatientRequired), db: Session = Depends(get_db)):
+    """The signed-in patient's own results, newest first."""
+    return [s.result for s in _get_patient_or_404(current_user, db).screenings]
+
+
+@router.get("/appointments")
+def get_appointments(current_user: User = Depends(PatientRequired), db: Session = Depends(get_db)):
+    patient = _get_patient_or_404(current_user, db)
+    ordered = sorted(patient.appointments, key=lambda a: as_utc(a.appointment_date), reverse=True)
+    return [appointment_out(a) for a in ordered]
+
+
+@router.get("/doctors")
+def get_doctors(current_user: User = Depends(PatientRequired), db: Session = Depends(get_db)):
+    return [
+        {"id": d.id, "full_name": d.full_name, "specialization": d.specialization}
+        for d in db.query(Doctor).all() if d.user.is_active
+    ]

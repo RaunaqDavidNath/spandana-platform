@@ -27,6 +27,8 @@ class PatientOut(BaseModel):
     primary_complaints: Optional[List[str]] = None
     vas_pain_score: Optional[float] = None
 
+    latest_screening: Optional[dict] = None
+
     model_config = {"from_attributes": True}
 
 

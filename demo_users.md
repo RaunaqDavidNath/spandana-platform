@@ -1,4 +1,9 @@
 # system manager
+name: Raunaq
+email: raunaq@spandana.com
+password: samplemanager
+age: 22
+
 name: Ankush 
 email: ankush@sample.com
 password: samplemanager
@@ -20,18 +25,5 @@ email: krish@sample.com
 password: sampledoctor
 age: 42
 
-# Patients 
-name: Raunaq
-email: raunaq@sample.com
-password: samplepatient
-age: 88
-
-name: Simran
-email: simran@sample.com
-password: samplepatient
-age: 65
-
-name: Rahul
-email: rahul@sample.com
-password: samplepatient
-age: 45
+# Patients
+There are no built-in patients. A system manager adds them in Assignment Desk > Add patient.

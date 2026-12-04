@@ -1,176 +1,245 @@
 import React from 'react';
-import { Row, Col, Card, Typography, Tag, Button, Table, Space } from 'antd';
-import { Users, UserCheck, Calendar, ShieldAlert, Activity, ArrowRight, CheckCircle } from 'lucide-react';
+import { Row, Col, Card, Typography, Tag, Button, Table, Space, Alert, Spin, Progress, App as AntdApp } from 'antd';
+import {
+  Users, Stethoscope, UserX, CalendarOff, ShieldAlert, ArrowRight, CheckCircle, CalendarClock
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
 import { useAuth } from '../../context/AuthContext';
-import { useData } from '../../context/DataContext';
+import { useManagerData } from '../../hooks/useManagerData';
 
-const { Title, Text, Paragraph } = Typography;
+const { Title, Text } = Typography;
+
+const formatVisit = (iso) => dayjs(iso).format('ddd, D MMM · h:mm A');
+
+const StatCard = ({ label, value, color, background, icon: Icon, highlight }) => (
+  <Card
+    className="metric-card"
+    style={highlight ? { border: '2px solid #D90429' } : undefined}
+  >
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+      <div>
+        <Text type="secondary" style={{ fontSize: 12 }}>{label}</Text>
+        <Title level={2} style={{ margin: '4px 0 0 0', color }}>{value}</Title>
+      </div>
+      <div style={{ width: 44, height: 44, borderRadius: 10, background, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <Icon size={24} color={color} />
+      </div>
+    </div>
+  </Card>
+);
 
 export const ManagerDashboard = () => {
+  const { message } = AntdApp.useApp();
   const { currentUser } = useAuth();
-  const { patients, doctors, appointments, emergencyAlerts, resolveEmergencyAlert } = useData();
+  const { overview, patients, doctors, appointments, emergencies, loading, error, resolveEmergency } = useManagerData();
   const navigate = useNavigate();
 
-  const activePatientsCount = patients.length;
-  const activeDoctorsCount = doctors.filter((d) => d.status === 'Active').length;
-  const pendingAppointmentsCount = appointments.filter((a) => a.status === 'PENDING').length;
-  const activeEmergencies = emergencyAlerts.filter((e) => e.status === 'ACTIVE');
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: 80 }}>
+        <Spin size="large" />
+        <div style={{ marginTop: 12, color: '#667085' }}>Loading overview...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return <Alert type="error" showIcon message="Could not load dashboard" description={error} />;
+  }
+
+  const activeEmergencies = emergencies.filter((e) => e.status === 'ACTIVE');
+  const upcoming = appointments
+    .filter((a) => ['PENDING', 'ACCEPTED'].includes(a.status) && dayjs(a.appointment_date).isAfter(dayjs()))
+    .slice(0, 6);
+  const busiest = Math.max(1, ...doctors.map((d) => d.patient_count));
 
   const emergencyColumns = [
     {
-      title: 'Timestamp',
-      dataIndex: 'triggeredAt',
-      key: 'triggeredAt',
-      render: (t) => <Text style={{ fontFamily: 'monospace', fontSize: 12 }}>{t}</Text>
+      title: 'Time',
+      dataIndex: 'triggered_at',
+      key: 'triggered_at',
+      render: (t) => <Text style={{ fontFamily: 'monospace', fontSize: 12 }}>{formatVisit(t)}</Text>,
     },
     {
-      title: 'Patient Name & ID',
-      dataIndex: 'patientName',
-      key: 'patientName',
-      render: (name, record) => (
+      title: 'Patient',
+      key: 'patient',
+      render: (_, a) => (
         <div>
-          <Text strong style={{ color: '#D90429' }}>{name}</Text>
-          <Text type="secondary" style={{ display: 'block', fontSize: 11 }}>{record.patientId}</Text>
+          <Text strong style={{ color: '#D90429' }}>{a.patient_name}</Text>
+          <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+            {a.location || 'Location unknown'}
+          </Text>
         </div>
-      )
+      ),
     },
     {
-      title: 'Assigned TMD Specialist',
-      dataIndex: 'assignedDoctor',
-      key: 'assignedDoctor'
+      title: 'Doctor',
+      dataIndex: 'assigned_doctor_name',
+      key: 'doctor',
+      render: (name) => name || <Text type="secondary">Not assigned</Text>,
     },
+    { title: 'Reason', dataIndex: 'reason', key: 'reason' },
     {
-      title: 'Location / Suite',
-      dataIndex: 'location',
-      key: 'location',
-      render: (loc) => <Tag color="volcano">{loc}</Tag>
-    },
-    {
-      title: 'Emergency Reason',
-      dataIndex: 'reason',
-      key: 'reason'
-    },
-    {
-      title: 'Status Action',
-      key: 'status',
-      render: (_, record) => (
-        record.status === 'ACTIVE' ? (
+      title: '',
+      key: 'action',
+      render: (_, a) =>
+        a.status === 'ACTIVE' ? (
           <Button
             type="primary"
             danger
             size="small"
             icon={<CheckCircle size={14} />}
-            onClick={() => resolveEmergencyAlert(record.id)}
+            onClick={async () => {
+              const { ok, error: err } = await resolveEmergency(a.id);
+              ok ? message.success('Alert resolved.') : message.error(err);
+            }}
           >
-            Mark Resolved
+            Mark resolved
           </Button>
         ) : (
-          <Tag color="green">RESOLVED</Tag>
-        )
-      )
-    }
+          <Tag color="green">Resolved</Tag>
+        ),
+    },
   ];
 
   return (
     <div>
-      {/* Title */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 16 }}>
         <div>
-          <Title level={2} style={{ margin: 0 }}>Global Control Center & TMD Analytics</Title>
-          <Text type="secondary">System Operations Oversight: <strong>{currentUser?.name || 'ANKUSH'}</strong> • Craniofacial Diagnostic Pipeline</Text>
+          <Title level={2} style={{ margin: 0 }}>Front Desk Overview</Title>
+          <Text type="secondary">
+            Today at a glance — {currentUser?.name || 'Manager'}
+          </Text>
         </div>
-
-        <Button
-          type="primary"
-          icon={<Users size={16} />}
-          onClick={() => navigate('/manager/users')}
-          size="large"
-        >
-          User Provisioning & Doctor-Patient Matrix
+        <Button type="primary" size="large" icon={<Users size={16} />} onClick={() => navigate('/manager/users')}>
+          Go to Assignment Desk
         </Button>
       </div>
 
-      {/* 4 KPIs */}
       <Row gutter={[20, 20]} style={{ marginBottom: 24 }}>
         <Col xs={24} sm={12} lg={6}>
-          <Card className="metric-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <Text type="secondary" style={{ fontSize: 12 }}>TOTAL ACTIVE PATIENTS</Text>
-                <Title level={2} style={{ margin: '4px 0 0 0', color: '#005A9C' }}>{activePatientsCount}</Title>
-              </div>
-              <div style={{ width: 44, height: 44, borderRadius: 10, background: '#E6F0FA', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Users size={24} color="#005A9C" />
-              </div>
-            </div>
+          <StatCard label="PATIENTS" value={patients.length} color="#005A9C" background="#E6F0FA" icon={Users} />
+        </Col>
+        <Col xs={24} sm={12} lg={6}>
+          <StatCard
+            label="DOCTORS ON STAFF"
+            value={overview?.active_doctors ?? doctors.length}
+            color="#00A896"
+            background="#E6F6F4"
+            icon={Stethoscope}
+          />
+        </Col>
+        <Col xs={24} sm={12} lg={6}>
+          <StatCard
+            label="NEED A DOCTOR"
+            value={overview?.unassigned_patients ?? 0}
+            color="#D97706"
+            background="#FEF3C7"
+            icon={UserX}
+          />
+        </Col>
+        <Col xs={24} sm={12} lg={6}>
+          <StatCard
+            label="NO VISIT BOOKED"
+            value={overview?.unscheduled_patients ?? 0}
+            color="#D97706"
+            background="#FEF3C7"
+            icon={CalendarOff}
+          />
+        </Col>
+      </Row>
+
+      <Row gutter={[20, 20]} style={{ marginBottom: 24 }}>
+        {/* Upcoming visits */}
+        <Col xs={24} lg={14}>
+          <Card
+            className="metric-card"
+            title={<Space><CalendarClock size={18} color="#005A9C" /><span style={{ fontWeight: 600 }}>Next appointments</span></Space>}
+            extra={<Button type="link" onClick={() => navigate('/manager/users')}>Book a visit <ArrowRight size={14} /></Button>}
+          >
+            {upcoming.length === 0 ? (
+              <Text type="secondary">No upcoming visits booked.</Text>
+            ) : (
+              upcoming.map((a) => (
+                <div
+                  key={a.id}
+                  style={{
+                    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                    padding: '10px 0', borderBottom: '1px solid #F2F4F7', gap: 12, flexWrap: 'wrap'
+                  }}
+                >
+                  <div>
+                    <Text strong>{a.patient_name}</Text>
+                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>
+                      {a.doctor_name} · {a.appointment_type}
+                    </Text>
+                  </div>
+                  <div style={{ textAlign: 'right' }}>
+                    <Text strong style={{ fontSize: 13 }}>{formatVisit(a.appointment_date)}</Text>
+                    <Tag
+                      color={a.status === 'ACCEPTED' ? 'green' : 'orange'}
+                      style={{ display: 'block', marginTop: 4, marginInlineEnd: 0 }}
+                    >
+                      {a.status === 'ACCEPTED' ? 'Confirmed' : 'Awaiting doctor'}
+                    </Tag>
+                  </div>
+                </div>
+              ))
+            )}
           </Card>
         </Col>
 
-        <Col xs={24} sm={12} lg={6}>
-          <Card className="metric-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <Text type="secondary" style={{ fontSize: 12 }}>ATTENDING SPECIALISTS</Text>
-                <Title level={2} style={{ margin: '4px 0 0 0', color: '#00A896' }}>{activeDoctorsCount}</Title>
+        {/* Doctor workload */}
+        <Col xs={24} lg={10}>
+          <Card
+            className="metric-card"
+            title={<Space><Stethoscope size={18} color="#00A896" /><span style={{ fontWeight: 600 }}>Doctor workload</span></Space>}
+          >
+            {doctors.map((d) => (
+              <div key={d.id} style={{ marginBottom: 16 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
+                  <div>
+                    <Text strong>{d.full_name}</Text>
+                    {!d.is_active && <Tag color="red" style={{ marginLeft: 8 }}>Deactivated</Tag>}
+                    <Text type="secondary" style={{ display: 'block', fontSize: 12 }}>{d.specialization}</Text>
+                  </div>
+                  <Text strong style={{ whiteSpace: 'nowrap' }}>
+                    {d.patient_count} patient{d.patient_count === 1 ? '' : 's'}
+                  </Text>
+                </div>
+                <Progress
+                  percent={Math.round((d.patient_count / busiest) * 100)}
+                  showInfo={false}
+                  strokeColor="#00A896"
+                  size="small"
+                />
               </div>
-              <div style={{ width: 44, height: 44, borderRadius: 10, background: '#E6F6F4', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <UserCheck size={24} color="#00A896" />
-              </div>
-            </div>
-          </Card>
-        </Col>
-
-        <Col xs={24} sm={12} lg={6}>
-          <Card className="metric-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <Text type="secondary" style={{ fontSize: 12 }}>PENDING APPOINTMENTS</Text>
-                <Title level={2} style={{ margin: '4px 0 0 0', color: '#D97706' }}>{pendingAppointmentsCount}</Title>
-              </div>
-              <div style={{ width: 44, height: 44, borderRadius: 10, background: '#FEF3C7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Calendar size={24} color="#D97706" />
-              </div>
-            </div>
-          </Card>
-        </Col>
-
-        <Col xs={24} sm={12} lg={6}>
-          <Card className="metric-card" style={{ border: activeEmergencies.length > 0 ? '2px solid #D90429' : '1px solid #E4E7EC' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <div>
-                <Text type="secondary" style={{ fontSize: 12, color: activeEmergencies.length > 0 ? '#D90429' : undefined }}>ACTIVE EMERGENCY ALERTS</Text>
-                <Title level={2} style={{ margin: '4px 0 0 0', color: '#D90429' }}>{activeEmergencies.length}</Title>
-              </div>
-              <div style={{ width: 44, height: 44, borderRadius: 10, background: '#FFE6E6', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <ShieldAlert size={24} color="#D90429" />
-              </div>
-            </div>
+            ))}
           </Card>
         </Col>
       </Row>
 
-      {/* Real-time Emergency Monitor Stream */}
       <Card
         className="metric-card"
+        style={activeEmergencies.length > 0 ? { border: '2px solid #D90429' } : undefined}
         title={
           <Space>
             <ShieldAlert size={18} color="#D90429" />
-            <span style={{ fontWeight: 600 }}>Real-Time Emergency & Spasm Monitor Stream</span>
+            <span style={{ fontWeight: 600 }}>
+              Emergency alerts {activeEmergencies.length > 0 && `(${activeEmergencies.length} active)`}
+            </span>
           </Space>
         }
-        extra={
-          <Button type="link" onClick={() => navigate('/manager/users')}>
-            Full Control Log <ArrowRight size={14} />
-          </Button>
-        }
+        extra={<Button type="link" onClick={() => navigate('/manager/users')}>Full log <ArrowRight size={14} /></Button>}
       >
         <Table
-          dataSource={emergencyAlerts}
+          dataSource={emergencies}
           columns={emergencyColumns}
           rowKey="id"
           pagination={false}
           size="middle"
+          locale={{ emptyText: 'No emergency alerts.' }}
         />
       </Card>
     </div>

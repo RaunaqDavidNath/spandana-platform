@@ -1,114 +1,109 @@
 import React, { useState } from 'react';
-import { Card, Table, Input, Tag, Button, Typography, Space } from 'antd';
-import { Search, FileText, Activity } from 'lucide-react';
+import { Card, Table, Input, Tag, Button, Typography, Spin, Alert } from 'antd';
+import { Search, Activity } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useData } from '../../context/DataContext';
+import { useDoctorData } from '../../hooks/useDoctorData';
 
 const { Title, Text } = Typography;
 
+import { ScreeningTag } from '../../components/Screening';
+
+const ageFrom = (dob) => {
+  if (!dob) return null;
+  const birth = new Date(dob);
+  const diff = Date.now() - birth.getTime();
+  return Math.floor(diff / (365.25 * 24 * 60 * 60 * 1000));
+};
+
 export const DoctorPatients = () => {
   const { currentUser } = useAuth();
-  const { patients } = useData();
+  const { patients, loading, error } = useDoctorData();
   const navigate = useNavigate();
-
   const [searchText, setSearchText] = useState('');
 
-  const myPatients = patients.filter((p) => p.assignedDoctorId === (currentUser?.id || 'd-201') || p.assignedDoctorName === currentUser?.name)
-    .length > 0 ? patients.filter((p) => p.assignedDoctorId === (currentUser?.id || 'd-201') || p.assignedDoctorName === currentUser?.name) : patients;
-
-  const filteredPatients = myPatients.filter((p) =>
-    p.name.toLowerCase().includes(searchText.toLowerCase()) ||
-    p.id.toLowerCase().includes(searchText.toLowerCase())
+  const filtered = patients.filter((p) =>
+    p.full_name.toLowerCase().includes(searchText.toLowerCase())
   );
 
   const columns = [
     {
-      title: 'Patient ID & Name',
-      dataIndex: 'name',
+      title: 'Patient',
       key: 'name',
-      sorter: (a, b) => a.name.localeCompare(b.name),
-      render: (text, record) => (
+      sorter: (a, b) => a.full_name.localeCompare(b.full_name),
+      render: (_, p) => (
         <div>
-          <Text strong style={{ color: '#005A9C', display: 'block', fontSize: 14 }}>{text}</Text>
-          <Text type="secondary" style={{ fontSize: 12 }}>ID: {record.id} • {record.gender}</Text>
+          <Text strong style={{ color: '#005A9C', display: 'block', fontSize: 14 }}>{p.full_name}</Text>
+          <Text type="secondary" style={{ fontSize: 12 }}>
+            {[ageFrom(p.date_of_birth) && `${ageFrom(p.date_of_birth)} yrs`, p.blood_group, p.location]
+              .filter(Boolean).join(' · ')}
+          </Text>
         </div>
-      )
+      ),
     },
     {
-      title: 'TMD Risk Score',
-      dataIndex: 'tmdRiskScore',
-      key: 'tmdRiskScore',
-      sorter: (a, b) => a.tmdRiskScore - b.tmdRiskScore,
-      render: (score, record) => (
-        <div>
-          <strong style={{ fontSize: 15, color: score > 70 ? '#D90429' : '#005A9C' }}>{score}/100</strong>
-          <Tag color={record.tmdRiskLevel === 'HIGH' ? 'red' : record.tmdRiskLevel === 'MODERATE' ? 'orange' : 'green'} style={{ marginLeft: 8 }}>
-            {record.tmdRiskLevel}
-          </Tag>
-        </div>
-      )
+      title: 'Latest screening',
+      key: 'screening',
+      sorter: (a, b) => (a.latest_screening?.score || 0) - (b.latest_screening?.score || 0),
+      render: (_, p) => <ScreeningTag screening={p.latest_screening} />,
     },
     {
-      title: 'Max Opening (ROM)',
-      dataIndex: 'maxOpeningMm',
-      key: 'maxOpeningMm',
-      sorter: (a, b) => a.maxOpeningMm - b.maxOpeningMm,
-      render: (mm) => <span>{mm} mm</span>
-    },
-    {
-      title: 'sEMG Asymmetry',
-      dataIndex: 'asymmetryIndexPercent',
-      key: 'asymmetryIndexPercent',
-      sorter: (a, b) => a.asymmetryIndexPercent - b.asymmetryIndexPercent,
-      render: (pct) => <span>{pct}%</span>
-    },
-    {
-      title: 'Last Session Date',
-      dataIndex: 'lastVisit',
-      key: 'lastVisit'
-    },
-    {
-      title: 'Actions',
+      title: '',
       key: 'actions',
-      render: (_, record) => (
+      render: (_, p) => (
         <Button
           type="primary"
           icon={<Activity size={15} />}
-          onClick={() => navigate(`/doctor/patient/${record.id}`)}
+          onClick={() => navigate(`/doctor/patient/${p.id}`)}
           style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 500 }}
         >
-          Multimodal History & Uploads
+          Open notes & scans
         </Button>
-      )
-    }
+      ),
+    },
   ];
+
+  if (loading) {
+    return (
+      <div style={{ textAlign: 'center', padding: 80 }}>
+        <Spin size="large" />
+        <div style={{ marginTop: 12, color: '#667085' }}>Loading your patients...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return <Alert type="error" showIcon message="Could not load your patients" description={error} />;
+  }
 
   return (
     <div>
       <div style={{ marginBottom: 24 }}>
-        <Title level={2} style={{ margin: 0 }}>Assigned Patient Directory</Title>
-        <Text type="secondary">Clinical TMD & Neuromuscular directory assigned under {currentUser?.name || 'Dr. Aditi'}.</Text>
+        <Title level={2} style={{ margin: 0 }}>My Patients</Title>
+        <Text type="secondary">
+          Everyone assigned to {currentUser?.name || 'you'} by the front desk.
+        </Text>
       </div>
 
       <Card className="metric-card">
-        <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           <Input
             prefix={<Search size={16} color="#667085" />}
-            placeholder="Filter by Patient Name (Raunaq, Simran, Rahul)..."
-            style={{ width: 380 }}
+            placeholder="Search by name..."
+            style={{ width: 320 }}
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
+            allowClear
           />
-
-          <Text type="secondary">Showing {filteredPatients.length} Active TMD Patients</Text>
+          <Text type="secondary">{filtered.length} of {patients.length} patients</Text>
         </div>
 
         <Table
-          dataSource={filteredPatients}
+          dataSource={filtered}
           columns={columns}
           rowKey="id"
-          pagination={{ pageSize: 8 }}
+          pagination={{ pageSize: 8, hideOnSinglePage: true }}
+          locale={{ emptyText: 'No patients assigned to you yet. The front desk assigns them.' }}
         />
       </Card>
     </div>

@@ -1,8 +1,7 @@
 import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import { ConfigProvider } from 'antd';
+import { ConfigProvider, App as AntdApp } from 'antd';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { DataProvider } from './context/DataContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { MainLayout } from './components/Layout/MainLayout';
 
@@ -22,6 +21,8 @@ import { PatientDetail } from './pages/doctor/PatientDetail';
 // Manager Pages
 import { ManagerDashboard } from './pages/manager/ManagerDashboard';
 import { UserManagement } from './pages/manager/UserManagement';
+
+import { NewScreening } from './pages/staff/NewScreening';
 
 import './styles/theme.css';
 
@@ -59,8 +60,10 @@ export function App() {
         }
       }}
     >
-      <AuthProvider>
-        <DataProvider>
+      {/* AntdApp supplies the context that message/Modal.useApp() hooks need,
+          so toasts and dialogs inherit the theme above. */}
+      <AntdApp>
+        <AuthProvider>
           <BrowserRouter>
             <Routes>
               {/* Root Route Redirect */}
@@ -123,6 +126,15 @@ export function App() {
                   }
                 />
 
+                <Route
+                  path="/screening"
+                  element={
+                    <ProtectedRoute allowedRoles={['SYSTEM_MANAGER', 'DOCTOR']}>
+                      <NewScreening />
+                    </ProtectedRoute>
+                  }
+                />
+
                 {/* System Manager Portal */}
                 <Route
                   path="/manager/dashboard"
@@ -146,8 +158,8 @@ export function App() {
               <Route path="*" element={<RootRedirect />} />
             </Routes>
           </BrowserRouter>
-        </DataProvider>
-      </AuthProvider>
+        </AuthProvider>
+      </AntdApp>
     </ConfigProvider>
   );
 }

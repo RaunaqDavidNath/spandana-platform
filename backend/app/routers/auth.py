@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..database import get_db
@@ -22,6 +23,10 @@ def register(
     Register a new user. Doctor creation requires SYSTEM_MANAGER auth.
     Patients can self-register.
     """
+    # Staff accounts are created by a System Manager, never by public sign-up.
+    if payload.role != UserRole.PATIENT:
+        raise HTTPException(status_code=403, detail="Only patient accounts can self-register.")
+
     # Check duplicate email
     existing = db.query(User).filter(User.email == payload.email).first()
     if existing:
@@ -63,7 +68,7 @@ def login(
     db: Session = Depends(get_db),
 ):
     """Authenticate user and return JWT access + role info."""
-    user = db.query(User).filter(User.email == form_data.username).first()
+    user = db.query(User).filter(func.lower(User.email) == form_data.username.strip().lower()).first()
     if not user or not verify_password(form_data.password, user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
